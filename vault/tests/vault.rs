@@ -481,3 +481,34 @@ fn key_and_cipher_pragmas_are_refused_through_app_sql() {
     drop(v);
     let _ = dir;
 }
+
+/// 0.23.0: `PRAGMA temp_store = FILE` with `temp_store_directory` would make SQLite write temporary tables and
+/// sorts as an UNENCRYPTED file into a folder chosen by the caller. Temporary data stays in memory.
+#[test]
+fn temp_files_cannot_be_turned_on_through_app_sql() {
+    let (dir, v) = open_tmp();
+    v.exec("CREATE TABLE t (x TEXT); INSERT INTO t VALUES ('tajne');").unwrap();
+    assert_eq!(v.all("PRAGMA temp_store", &[]).unwrap()[0]["temp_store"], json!(2), "temp_store is MEMORY after open");
+    let q = dir.path().to_string_lossy().replace('\'', "''");
+    let forbidden = [
+        "PRAGMA temp_store = FILE".to_string(),
+        "PRAGMA temp_store = DEFAULT".into(),
+        "PRAGMA Temp_Store(1)".into(),
+        "PRAGMA main.temp_store = 1".into(),
+        "SELECT * FROM pragma_temp_store('1')".into(),
+        format!("PRAGMA temp_store_directory = '{q}'"),
+        format!("PRAGMA TEMP_STORE_DIRECTORY('{q}')"),
+        format!("PRAGMA data_store_directory = '{q}'"),
+    ];
+    for sql in &forbidden {
+        assert!(v.exec(sql).is_err(), "exec: {sql}");
+        assert!(v.run(sql, &[]).is_err(), "run: {sql}");
+        assert!(v.all(sql, &[]).is_err(), "all: {sql}");
+    }
+    assert_eq!(v.all("PRAGMA temp_store", &[]).unwrap()[0]["temp_store"], json!(2));
+    // temporary tables themselves keep working (in memory), also after `compact`
+    v.exec("CREATE TEMP TABLE c AS SELECT x FROM t").unwrap();
+    assert_eq!(v.all("SELECT x FROM c", &[]).unwrap()[0]["x"], json!("tajne"));
+    v.compact().unwrap();
+    assert_eq!(v.all("PRAGMA temp_store", &[]).unwrap()[0]["temp_store"], json!(2));
+}

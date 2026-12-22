@@ -108,6 +108,9 @@ fn forbidden_pragma(name: &str, value: Option<&str>) -> bool {
         "cipher_version" | "cipher_provider" | "cipher_provider_version" | "cipher_fips_status" => value.is_some(),
         // secure_delete (0.11.1) is set by `open` and may be read, never turned off
         "secure_delete" => value.is_some(),
+        // temporary data stays in memory (since 0.23.0): with `temp_store = FILE` SQLite writes temporary
+        // tables and sorts UNENCRYPTED into a file, in a folder these pragmas choose; reading them is fine
+        "temp_store" | "temp_store_directory" | "data_store_directory" => value.is_some(),
         _ => name.starts_with("cipher_") || name.starts_with("sqlcipher_") || name.starts_with("rekey_"),
     }
 }
@@ -169,8 +172,12 @@ impl Vault {
         // then removes old page versions and free pages). It is a per-connection setting, hence set
         // on every open; `secure_delete_is_on_after_open` reads it back.
         conn.execute_batch(
-            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;",
+            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; \
+             PRAGMA temp_store = MEMORY;",
         )?;
+        // temp_store (since 0.23.0): temporary tables and sorts only in memory – a temporary file is not
+        // encrypted. The bundled SQLCipher defaults to memory (`SQLITE_TEMP_STORE=2`), but that default can
+        // be overridden; `forbidden_pragma` keeps the app's SQL from doing so.
         // No attached databases (since 0.16.1, Dôverník quality check 2026-11-20, B1): `exec`/`run`/`all`
         // take SQL from the app's window, and `ATTACH 'C:/…/x' AS x KEY ''` or `VACUUM INTO '…'` would
         // write an UNENCRYPTED file anywhere on disk. With the limit at 0 SQLite refuses both ("too

@@ -12,7 +12,7 @@ nowhere the source of a key". Design taken over from app-core `docs/deviceVault.
 | device key from a passkey | `passkeyPrfInput(app, label?)`, `passkeyPrfExtension(input)`, `passkeyPrfEnabled(cred)`, `passkeyPrfOutput(cred)`, `deviceKeyFromPasskey(output, app)` | WebAuthn `prf` extension; works in a browser, so the PIN is only a gate there too |
 | device key in a plain browser | `newBrowserDeviceKey()` | non-extractable `CryptoKey` in IndexedDB; a copy of the browser profile contains it → mode `factor` |
 | envelope | `wrapDeviceVault(deviceKey, app, dataKey, opts)`, `openDeviceVault(deviceKey, envelope, app, pin?, { attempts, now })` | JSON `regino-device-vault` v1 |
-| attempt limit | `pinAttemptAllowed(state, now)`, `afterPinAttempt(state, ok, now)` | 5 free failures, then 30 s doubling up to 1 h; `openDeviceVault` checks and returns the new state |
+| attempt limit | `pinAttemptAllowed(state, now)`, `afterPinAttempt(state, ok, now)` | 5 free failures, then 30 s doubling up to 1 h; `openDeviceVault` checks and returns the new state. **`attempts` are required with a PIN (since 0.23.0)** – read them from storage, store the returned ones before showing the result; `NO_PIN_ATTEMPTS` only when nothing is stored yet |
 
 ## Modes
 | Mode | Inside (under the device key) | To open | Use with |
@@ -30,6 +30,12 @@ mode is bound in the AAD (`regino-device-vault|1|<app>|<mode>`), so an envelope 
 2. Sign-in: `navigator.credentials.get({ publicKey: { …, extensions: passkeyPrfExtension(input) } })`, then
    `deviceKeyFromPasskey(passkeyPrfOutput(cred), app)` (wipes the output) → `openDeviceVault(key, envelope, app, pin)` in mode `gate`.
 3. More passkeys (a second device, a security key) = more envelopes of the same data key (`wrapDeviceVault`).
+
+## Changing the PIN
+`wrapDeviceVault` with a new PIN or mode keeps the data key. An older copy of the envelope still opens with its old PIN on
+the device that holds the device key. If the PIN became known to someone, also make a new device key, wrap the data key with
+it and delete the old device key: old envelopes then open nowhere. If the data key itself may be known, only a new data key
+and re-encrypted data help.
 
 ## Not protected
 An unlocked app and code in its window; with the OS keystore, someone using the **same OS account** who can ask

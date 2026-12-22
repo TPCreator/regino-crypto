@@ -6,6 +6,7 @@ import {
   createKeyFile,
   KEYFILE_WRAP_BYTES,
   parseKeyFile,
+  rotateKeyFile,
   unlockWithKey,
   unlockWithPassword,
   unlockWithRecovery,
@@ -169,4 +170,46 @@ describe('keyfile – file', () => {
       expect(parseKeyFile(bad)).toBeNull();
     expect(unb64(parseKeyFile(JSON.stringify(good))!.wraps.password!)).toHaveLength(64);
   });
+});
+
+describe('keyfile – a new master key (0.23.0)', () => {
+  it('changing the password or the phrase leaves older copies open; rotateKeyFile makes a key they do not give', async () => {
+    const a = await createKeyFile('app', 'old password', { kdf: KDF });
+    const device = new Uint8Array(32).fill(7);
+    const old = await withKey(await withKey(a.file, a.master, 'device:hello', device), a.master, 'shares', new Uint8Array(32).fill(8));
+    const changed = await withPassword(old, a.master, 'new password');
+    // the documented limit: the older copy still opens with the old password and gives the same master key
+    expect(await unlockWithPassword(changed, 'old password')).toBeNull();
+    expect(await unlockWithPassword(old, 'old password')).toEqual(a.master);
+
+    const newDevice = new Uint8Array(32).fill(9);
+    const r = await rotateKeyFile(old, 'new password', { keys: { 'device:hello': newDevice } });
+    expect(r.master).not.toEqual(a.master);
+    expect(r.dropped).toEqual(['shares']);
+    expect(r.file).toMatchObject({ app: 'app', words: old.words, kdf: { m: KDF.m, t: KDF.t, p: KDF.p } });
+    expect(r.file.kdf.salt).not.toBe(old.kdf.salt);
+    expect(parseKeyFile(JSON.stringify(r.file))).toEqual(r.file);
+    expect(await unlockWithPassword(r.file, 'new password')).toEqual(r.master);
+    expect(await unlockWithRecovery(r.file, r.secret)).toEqual(r.master);
+    expect(await unlockWithKey(r.file, 'device:hello', newDevice)).toEqual(r.master);
+    // nothing of the old file opens the new one
+    expect(await unlockWithPassword(r.file, 'old password')).toBeNull();
+    expect(await unlockWithRecovery(r.file, a.secret)).toBeNull();
+    expect(await unlockWithKey(r.file, 'device:hello', device)).toBeNull();
+  }, 60000);
+
+  it('takes given parameters and a given secret; refuses bad keys before any work', async () => {
+    const a = await createKeyFile('app', 'x', { kdf: KDF });
+    const secret = new Uint8Array(32).fill(3);
+    const kdf = { ...KDF, t: KDF.t + 1 };
+    const r = await rotateKeyFile(a.file, 'y', { kdf, secret });
+    expect(r).toMatchObject({ secret, dropped: [], file: { words: 24, kdf } });
+    const other = await rotateKeyFile(a.file, 'y', { words: 24 });
+    expect(other.secret).toHaveLength(32);
+    const k = new Uint8Array(32);
+    await expect(rotateKeyFile(a.file, 'y', { keys: { password: k } })).rejects.toThrow('separately');
+    await expect(rotateKeyFile(a.file, 'y', { keys: { recovery: k } })).rejects.toThrow('separately');
+    await expect(rotateKeyFile(a.file, 'y', { keys: { 'Bad!': k } })).rejects.toThrow('method');
+    await expect(rotateKeyFile(a.file, 'y', { keys: { shares: k.subarray(1) } })).rejects.toThrow('32 bytes');
+  }, 60000);
 });

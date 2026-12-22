@@ -15,6 +15,10 @@
  * - **File (JSON):** `{ format: "regino-keyfile", v: 1, app, kdf: { m, t, p, salt }, words, wraps: { <method>:
  *   <base64> } }` – `kdf` and `words` only describe the `password` and `recovery` wraps. Parameters are read
  *   with the bounds of `kdf.ts` before any work (a planted file cannot make the app spend minutes).
+ * - **Changing the password or the phrase does not change the master key.** It only replaces one wrap in *this* file:
+ *   an older copy of the file (a backup) still opens with the old password or phrase, and gives the key of the data
+ *   written since then too. After a password, phrase or key became known to someone, make a new master key
+ *   (`rotateKeyFile`) and re-encrypt the data – steps in `docs/KEYFILE.md`.
  * - Returned keys are the caller's to wipe (`fill(0)`); keys passed in are not changed.
  */
 import { b64, unb64 } from './ecdh';
@@ -142,7 +146,10 @@ export async function withKey(file: KeyFile, master: Uint8Array, method: string,
   return { ...file, wraps: { ...file.wraps, [method]: b64(await wrapMaster(kek, master, file.app, method)) } };
 }
 
-/** The file without the wrap for `method` (e.g. quick unlock turned off). The password and the phrase stay. */
+/**
+ * The file without the wrap for `method` (e.g. quick unlock turned off). The password and the phrase stay. The removed
+ * key still opens older copies of the file.
+ */
 export function withoutKey(file: KeyFile, method: string): KeyFile {
   if (method === 'password' || method === 'recovery') throw new Error('The password and the recovery phrase cannot be removed.');
   const wraps = { ...file.wraps };
@@ -150,7 +157,10 @@ export function withoutKey(file: KeyFile, method: string): KeyFile {
   return { ...file, wraps };
 }
 
-/** New password (new salt, optionally new parameters); the phrase and other keys keep working. */
+/**
+ * New password (new salt, optionally new parameters); the phrase and other keys keep working. The old password does not
+ * open the returned file, but still opens older copies of it – the master key stays (see `rotateKeyFile`).
+ */
 export async function withPassword(file: KeyFile, master: Uint8Array, password: string | Uint8Array, kdf: Readonly<PasswordKdf> = file.kdf): Promise<KeyFile> {
   const salt = newPasswordSalt();
   const kek = await passwordKey(password, salt, kdf);
@@ -163,7 +173,8 @@ export async function withPassword(file: KeyFile, master: Uint8Array, password: 
 
 /**
  * Recovery phrase from a given secret (`newRecoverySecret`, e.g. made before the words were checked by the user);
- * the old phrase stops working. Throws for a secret that is not 16 or 32 bytes.
+ * the old phrase does not open the returned file, but still opens older copies of it – the master key stays (see
+ * `rotateKeyFile`). Throws for a secret that is not 16 or 32 bytes.
  */
 export async function withRecovery(file: KeyFile, master: Uint8Array, secret: Uint8Array): Promise<KeyFile> {
   const kek = await recoveryKey(secret, file.app);
@@ -174,7 +185,10 @@ export async function withRecovery(file: KeyFile, master: Uint8Array, secret: Ui
   }
 }
 
-/** New recovery phrase: returns the file and the new secret (`secretToWords` for the sheet). The old phrase stops working. */
+/**
+ * New recovery phrase: returns the file and the new secret (`secretToWords` for the sheet). The old phrase still opens
+ * older copies of the file, as in `withRecovery`.
+ */
 export async function withNewRecovery(file: KeyFile, master: Uint8Array, strength: RecoveryStrength = file.words): Promise<{ file: KeyFile; secret: Uint8Array }> {
   const secret = newRecoverySecret(strength);
   return { file: await withRecovery(file, master, secret), secret };
@@ -197,4 +211,31 @@ export async function createKeyFile(
   const base: KeyFile = { format: KEYFILE_FORMAT, v: KEYFILE_VERSION, app, kdf: { ...kdf, salt: '' }, words, wraps: {} };
   const file = await withRecovery(await withPassword(base, master, password, kdf), master, secret);
   return { file, master, secret };
+}
+
+/**
+ * A **new master key** for the same app – for when the password, the phrase, another key or an old copy of the file may
+ * be known to someone else (since 0.23.0). The new file has the given password, a recovery phrase (a new one, or the
+ * given `secret`) and the wraps for `keys` (method → wrapping key, e.g. a new device key); nothing of the old file
+ * opens it. `dropped` are the methods of the old file that were not given again, to be set up anew.
+ *
+ * This only makes the key: the app must re-encrypt everything the old master key protects and may replace the old file
+ * only after that (order in `docs/KEYFILE.md`) – otherwise the data is lost. Copies of the data made before stay
+ * readable with the old key.
+ */
+export async function rotateKeyFile(
+  old: KeyFile,
+  password: string | Uint8Array,
+  opts: { kdf?: Readonly<PasswordKdf>; words?: RecoveryStrength; secret?: Uint8Array; keys?: Readonly<Record<string, Uint8Array>> } = {},
+): Promise<{ file: KeyFile; master: Uint8Array; secret: Uint8Array; dropped: string[] }> {
+  const keys = Object.entries(opts.keys ?? {});
+  for (const [method, kek] of keys) {
+    check(old.app, method);
+    if (method === 'password' || method === 'recovery') throw new Error('The password and the recovery phrase are given separately.');
+    key32(kek, 'wrapping key');
+  }
+  const made = await createKeyFile(old.app, password, { kdf: opts.kdf ?? { m: old.kdf.m, t: old.kdf.t, p: old.kdf.p }, words: opts.words ?? old.words, secret: opts.secret });
+  let file = made.file;
+  for (const [method, kek] of keys) file = await withKey(file, made.master, method, kek);
+  return { ...made, file, dropped: Object.keys(old.wraps).filter((m) => !Object.hasOwn(file.wraps, m)) };
 }
