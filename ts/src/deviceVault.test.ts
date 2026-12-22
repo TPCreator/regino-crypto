@@ -95,7 +95,7 @@ describe('passkey PRF', () => {
     expect(output.every((b) => b === 0)).toBe(true);
     // the same key: an envelope from one opens with the other
     const { dataKey, envelope } = await createDeviceVault(key, 'dyspro', { mode: 'gate', pin: '1234' });
-    const r = await openDeviceVault(await deviceKeyFromSecret(unhex(k.secret), 'dyspro', 'passkey-prf'), envelope, 'dyspro', '1234');
+    const r = await openDeviceVault(await deviceKeyFromSecret(unhex(k.secret), 'dyspro', 'passkey-prf'), envelope, 'dyspro', '1234', { attempts: NO_PIN_ATTEMPTS });
     expect(r.ok && hex(r.dataKey)).toBe(hex(dataKey));
     await expect(deviceKeyFromPasskey(new Uint8Array(8), 'dyspro')).rejects.toThrow('at least 32');
     await expect(deviceKeyFromPasskey(null as unknown as Uint8Array, 'dyspro')).rejects.toThrow('at least 32');
@@ -104,7 +104,7 @@ describe('passkey PRF', () => {
 
 describe('envelopes made by 0.20.0 still open (device-vault-0.20.0.json)', () => {
   it.each(v.envelopes.map((e) => [e.mode, e] as const))('%s', async (_, e) => {
-    const r = await openDeviceVault(await vectorKey(), e.envelope, 'demo', (e as { pin?: string }).pin, { now: T0 });
+    const r = await openDeviceVault(await vectorKey(), e.envelope, 'demo', (e as { pin?: string }).pin, { attempts: NO_PIN_ATTEMPTS, now: T0 });
     expect(r.ok && hex(r.dataKey)).toBe(v.data_key);
   });
 });
@@ -117,20 +117,20 @@ describe('modes', () => {
     expect(Object.keys(envelope).sort()).toEqual(['app', 'ciphertext', 'format', 'mode', 'nonce', 'version']);
     const r = await openDeviceVault(dk, envelope, 'demo');
     expect(r.ok && hex(r.dataKey)).toBe(hex(dataKey));
-    expect(await openDeviceVault(dk, envelope, 'demo', '1234')).toMatchObject({ ok: false, error: { code: 'pin-required' } });
+    expect(await openDeviceVault(dk, envelope, 'demo', '1234', { attempts: NO_PIN_ATTEMPTS })).toMatchObject({ ok: false, error: { code: 'pin-required' } });
     await expect(createDeviceVault(dk, 'demo', { mode: 'none', pin: '1234' })).rejects.toThrow('no PIN');
   });
 
   it('gate: a wrong PIN is counted, the right one clears the count; no PIN at all is pin-required', async () => {
     const dk = await newBrowserDeviceKey();
     const { dataKey, envelope } = await createDeviceVault(dk, 'demo', { mode: 'gate', pin: '4821' });
-    const bad = await openDeviceVault(dk, envelope, 'demo', '0000', { now: T0 });
+    const bad = await openDeviceVault(dk, envelope, 'demo', '0000', { attempts: NO_PIN_ATTEMPTS, now: T0 });
     expect(bad).toEqual({ ok: false, error: { code: 'wrong-pin' }, attempts: { failures: 1, lockedUntil: 0 } });
     const good = await openDeviceVault(dk, envelope, 'demo', '4821', { attempts: bad.attempts, now: T0 });
     expect(good.ok && hex(good.dataKey)).toBe(hex(dataKey));
     expect(good.attempts).toEqual(NO_PIN_ATTEMPTS);
     expect(await openDeviceVault(dk, envelope, 'demo')).toMatchObject({ ok: false, error: { code: 'pin-required' } });
-    expect(await openDeviceVault(dk, envelope, 'demo', 'abcd', { now: T0 })).toMatchObject({ ok: false, error: { code: 'wrong-pin' } });
+    expect(await openDeviceVault(dk, envelope, 'demo', 'abcd', { attempts: NO_PIN_ATTEMPTS, now: T0 })).toMatchObject({ ok: false, error: { code: 'wrong-pin' } });
     for (const pin of ['123', '123456789', 'abcd', undefined])
       await expect(createDeviceVault(dk, 'demo', { mode: 'gate', pin })).rejects.toThrow('4 to 8 digits');
     await expect(createDeviceVault(dk, 'demo', { mode: 'gate', pin: '1234', ...FAST })).rejects.toThrow('no Argon2id');
@@ -139,17 +139,17 @@ describe('modes', () => {
   it('factor: the device key AND an 8–12-digit PIN (Argon2id)', async () => {
     const dk = await newBrowserDeviceKey();
     const { dataKey, envelope } = await createDeviceVault(dk, 'demo', { mode: 'factor', pin: '48213907', ...FAST });
-    const r = await openDeviceVault(dk, envelope, 'demo', '48213907');
+    const r = await openDeviceVault(dk, envelope, 'demo', '48213907', { attempts: NO_PIN_ATTEMPTS });
     expect(r.ok && hex(r.dataKey)).toBe(hex(dataKey));
-    expect(await openDeviceVault(dk, envelope, 'demo', '48213908', { now: T0 })).toEqual({ ok: false, error: { code: 'wrong-pin' }, attempts: { failures: 1, lockedUntil: 0 } });
-    expect(await openDeviceVault(dk, envelope, 'demo', '1234', { now: T0 })).toMatchObject({ ok: false, error: { code: 'wrong-pin' } });
+    expect(await openDeviceVault(dk, envelope, 'demo', '48213908', { attempts: NO_PIN_ATTEMPTS, now: T0 })).toEqual({ ok: false, error: { code: 'wrong-pin' }, attempts: { failures: 1, lockedUntil: 0 } });
+    expect(await openDeviceVault(dk, envelope, 'demo', '1234', { attempts: NO_PIN_ATTEMPTS, now: T0 })).toMatchObject({ ok: false, error: { code: 'wrong-pin' } });
     for (const pin of ['1234567', '1234567890123', 'abcdefgh'])
       await expect(createDeviceVault(dk, 'demo', { mode: 'factor', pin, ...FAST })).rejects.toThrow('8 to 12 digits');
     await expect(createDeviceVault(dk, 'demo', { mode: 'factor', pin: '12345678', kdf: { m: 1024, t: 1, p: 1 } })).rejects.toThrow('bounds');
     expect(DEFAULT_FACTOR_KDF).toEqual({ m: 32768, t: 2, p: 1 });
     // the default parameters
     const d = await createDeviceVault(dk, 'demo', { mode: 'factor', pin: '123456789012' });
-    const o = await openDeviceVault(dk, d.envelope, 'demo', '123456789012');
+    const o = await openDeviceVault(dk, d.envelope, 'demo', '123456789012', { attempts: NO_PIN_ATTEMPTS });
     expect(o.ok && hex(o.dataKey)).toBe(hex(d.dataKey));
   });
 
@@ -157,7 +157,7 @@ describe('modes', () => {
     const dk = await newBrowserDeviceKey();
     for (const opts of [{ mode: 'none' as const }, { mode: 'gate' as const, pin: '1234' }, { mode: 'factor' as const, pin: '12345678', ...FAST }]) {
       const { envelope } = await createDeviceVault(dk, 'demo', opts);
-      const r = await openDeviceVault(await newBrowserDeviceKey(), envelope, 'demo', opts.pin, { now: T0 });
+      const r = await openDeviceVault(await newBrowserDeviceKey(), envelope, 'demo', opts.pin, { attempts: NO_PIN_ATTEMPTS, now: T0 });
       expect(r).toEqual({ ok: false, error: { code: 'device-mismatch' }, attempts: NO_PIN_ATTEMPTS });
     }
   });
@@ -165,11 +165,11 @@ describe('modes', () => {
   it('rewrapping keeps the data key (PIN change, mode change, moving from an older envelope)', async () => {
     const dk = await newBrowserDeviceKey();
     const { dataKey, envelope } = await createDeviceVault(dk, 'demo', { mode: 'factor', pin: '11112222', ...FAST });
-    const opened = await openDeviceVault(dk, envelope, 'demo', '11112222');
+    const opened = await openDeviceVault(dk, envelope, 'demo', '11112222', { attempts: NO_PIN_ATTEMPTS });
     if (!opened.ok) throw new Error('not opened');
     const os = await deviceKeyFromSecret(new Uint8Array(32).fill(1), 'demo', 'os-keystore');
     const next = await wrapDeviceVault(os, 'demo', opened.dataKey, { mode: 'gate', pin: '5555' });
-    const r = await openDeviceVault(os, next, 'demo', '5555');
+    const r = await openDeviceVault(os, next, 'demo', '5555', { attempts: NO_PIN_ATTEMPTS });
     expect(r.ok && hex(r.dataKey)).toBe(hex(dataKey));
     expect(hex(opened.dataKey)).toBe(hex(dataKey));
     await expect(wrapDeviceVault(os, 'demo', new Uint8Array(16), { mode: 'none' })).rejects.toThrow('32 bytes');
@@ -198,7 +198,7 @@ describe('refused envelopes', () => {
   it('foreign, newer, damaged or changed envelopes', async () => {
     const dk = await newBrowserDeviceKey();
     const { envelope } = await createDeviceVault(dk, 'demo', { mode: 'gate', pin: '1234' });
-    const open = (e: unknown, pin: string | undefined = '1234') => openDeviceVault(dk, e, 'demo', pin, { now: T0 });
+    const open = (e: unknown, pin: string | undefined = '1234') => openDeviceVault(dk, e, 'demo', pin, { attempts: NO_PIN_ATTEMPTS, now: T0 });
     for (const bad of [null, 'x', {}, { ...envelope, format: 'other' }, { ...envelope, app: 'other' }, { ...envelope, version: 0 }, { ...envelope, version: '1' }, { ...envelope, mode: 'x' }, { ...envelope, nonce: 1 }, { ...envelope, ciphertext: undefined }])
       expect((await open(bad)).ok === false && (await open(bad) as { error: { code: string } }).error.code, JSON.stringify(bad)).toBe('not-vault');
     expect(await open({ ...envelope, version: 2 })).toMatchObject({ ok: false, error: { code: 'newer-version' } });
@@ -208,7 +208,7 @@ describe('refused envelopes', () => {
     const ct = unb64(envelope.ciphertext);
     ct[0] = (ct[0] as number) ^ 1;
     expect(await open({ ...envelope, ciphertext: b64(ct) })).toMatchObject({ ok: false, error: { code: 'device-mismatch' } });
-    await expect(openDeviceVault(dk, envelope, 'Bad', '1234')).rejects.toThrow('application');
+    await expect(openDeviceVault(dk, envelope, 'Bad', '1234', { attempts: NO_PIN_ATTEMPTS })).rejects.toThrow('application');
   });
 
   it('a well-sealed inside that is not this format is not-vault', async () => {
@@ -223,7 +223,7 @@ describe('refused envelopes', () => {
       return { format: 'regino-device-vault', version: 1, app: 'demo', mode: mode as 'none', nonce: b64(nonce), ciphertext: b64(new Uint8Array(ct)) };
     };
     const code = async (e: DeviceVaultEnvelope, pin?: string) => {
-      const r = await openDeviceVault(dk, e, 'demo', pin, { now: T0 });
+      const r = await openDeviceVault(dk, e, 'demo', pin, { attempts: NO_PIN_ATTEMPTS, now: T0 });
       return r.ok ? 'ok' : r.error.code;
     };
     expect(await code(await sealAs('none', 'not json'))).toBe('device-mismatch');
@@ -276,6 +276,17 @@ describe('PIN attempts', () => {
     if (!r.ok) {
       expect(r.error.code).toBe('locked');
       expect(r.attempts).toBe(locked);
+    }
+  });
+
+  it('with a PIN the attempts are required (0.23.0): the limit cannot be left out by mistake', async () => {
+    const dk = await newBrowserDeviceKey();
+    for (const [mode, pin] of [['gate', '1234'], ['factor', '48213907']] as const) {
+      const { envelope } = await createDeviceVault(dk, 'demo', { mode, pin });
+      // @ts-expect-error the type asks for them too
+      await expect(openDeviceVault(dk, envelope, 'demo', pin)).rejects.toThrow('attempts');
+      // @ts-expect-error
+      await expect(openDeviceVault(dk, envelope, 'demo', pin, { now: T0 })).rejects.toThrow('attempts');
     }
   });
 

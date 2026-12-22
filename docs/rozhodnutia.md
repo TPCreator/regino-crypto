@@ -2,6 +2,9 @@
 
 Rozhodnutia Tomáša k jadru šifrovania (novšie hore).
 
+- **2026-12-22 – Opravy z bezpečnostnej kontroly jadra – 0.23.0.** Tomáš 2026-12-22 v hlavnej session: „podme riesit hlavne
+  nalezy dalsie“; opravy chýb rozhoduje Claude a informuje. Formáty sa nemenia. Jediná zmena rozhrania: `openDeviceVault`
+  s PIN-om vyžaduje `attempts`. Repozitár ostáva verejný, aby si šifrovanie mohol ktokoľvek overiť. `AUDIT.md` § 4.12.
 - **2026-11-25 – Súbor kľúčov (`keyfile`) v jadre – 0.22.0.** Tomáš 2026-11-25 v hlavnej session: „jedno miesto, jeden kod,
   co najviac appiek“, „synchro a db ries tiez …“ (Ziacik `docs/rozhodnutia.md` 2026-11-25, prieskum app-core
   `docs/zdielanie-prieskum-2026-11.md` bod 18) a v session zdieľania „urob to ja schvalujem vsetko“ – obálka hlavného

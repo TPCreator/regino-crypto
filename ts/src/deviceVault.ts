@@ -16,14 +16,16 @@
  *   `nonce`, `ciphertext` = AES-256-GCM(device key, inner JSON, AAD `regino-device-vault|1|<app>|<mode>`):
  *   - `none`: `{ k }` – the data key; for data without a PIN;
  *   - `gate`: `{ k, pin }` – the data key and a PIN hash (`hashPin`: PBKDF2-SHA256, random salt). The hash is
- *     inside the encryption, so without the device key the PIN cannot even be tried; the app counts failures
- *     (`pinAttemptAllowed` / `afterPinAttempt`). For a device key from the OS or a passkey;
+ *     inside the encryption, so without the device key the PIN cannot even be tried; the app stores the failures
+ *     (`attempts`, required with a PIN). For a device key from the OS or a passkey;
  *   - `factor`: `{ salt, kdf, nonce, ct }` – the data key sealed with Argon2id(PIN, salt, kdf) → HKDF
  *     `<app> device-vault v1 factor` → AES-256-GCM: the device key **and** the PIN are needed (8–12 digits). For
  *     `newBrowserDeviceKey`.
  *   The device layer is always opened first: a wrong or missing device key is `device-mismatch`, before any PIN work.
  * - What it does not protect: an unlocked app and code running in its window (it can use the key without reading
  *   it); with the OS keystore, someone with access to the **same OS account** who can ask the OS for the secret.
+ * - A new PIN or mode (`wrapDeviceVault`) keeps the data key: an older copy of the envelope still opens with its old PIN
+ *   (and the device key). After a PIN became known, make a new device key (and delete the old one) as well.
  *
  * TypeScript only (apps with Rust wrap with `device::device_key` + `wrap::wrap_key`); flow in `docs/DEVICE-VAULT.md`.
  */
@@ -268,23 +270,46 @@ export type DeviceVaultError =
   | { code: 'wrong-pin' };
 
 export interface OpenDeviceVaultOptions {
-  /** failed attempts so far (default none); the result gives the new state for the app to store */
+  /**
+   * failed attempts so far, read from the app's storage (`NO_PIN_ATTEMPTS` only when nothing is stored yet); the result
+   * gives the new state to store. Required with a PIN since 0.23.0 – without it the limit would never apply.
+   */
   attempts?: PinAttempts;
   /** ms since the epoch (default `Date.now()`) */
   now?: number;
 }
 
+export type OpenDeviceVaultResult =
+  | { ok: true; dataKey: Uint8Array; attempts: PinAttempts }
+  | { ok: false; error: DeviceVaultError; attempts: PinAttempts };
+
 /**
  * Opens the envelope: the device layer first, then (gate) the PIN hash or (factor) the Argon2id layer. With a PIN,
- * the attempt limit is checked before any work and the new `attempts` are returned on both success and failure.
+ * the attempt limit is checked before any work and the new `attempts` are returned on both success and failure. With a
+ * PIN the caller must give `attempts` (throws otherwise) and store the returned ones **before** showing the result.
  */
+export async function openDeviceVault(
+  deviceKey: CryptoKey,
+  envelope: unknown,
+  app: string,
+  pin?: undefined,
+  options?: OpenDeviceVaultOptions,
+): Promise<OpenDeviceVaultResult>;
+export async function openDeviceVault(
+  deviceKey: CryptoKey,
+  envelope: unknown,
+  app: string,
+  pin: string | undefined,
+  options: OpenDeviceVaultOptions & { attempts: PinAttempts },
+): Promise<OpenDeviceVaultResult>;
 export async function openDeviceVault(
   deviceKey: CryptoKey,
   envelope: unknown,
   app: string,
   pin?: string,
   options: OpenDeviceVaultOptions = {},
-): Promise<{ ok: true; dataKey: Uint8Array; attempts: PinAttempts } | { ok: false; error: DeviceVaultError; attempts: PinAttempts }> {
+): Promise<OpenDeviceVaultResult> {
+  if (pin !== undefined && !options.attempts) throw new Error('With a PIN, the stored attempts are required (NO_PIN_ATTEMPTS the first time).');
   const now = options.now ?? Date.now();
   const attempts = options.attempts ?? { ...NO_PIN_ATTEMPTS };
   const fail = (error: DeviceVaultError, a: PinAttempts = attempts) => ({ ok: false as const, error, attempts: a });

@@ -11,9 +11,11 @@
 //!    `min_age` (the app uses one day), so chunks of a backup being written right now are never touched.
 
 use crate::backups::{list_backups, BackupError};
+use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use std::collections::HashSet;
 use std::fs;
-use std::io::Write;
+use std::io::{BufReader, Read, Write};
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -80,19 +82,102 @@ pub fn read_chunk(chunk_dir: &Path, name: &str) -> Result<Vec<u8>, BackupError> 
     Ok(fs::read(chunk_path(chunk_dir, name)?)?)
 }
 
+/// The top-level `chunks` list of a backup file, read as a stream (since 0.23.0): everything else in the file is
+/// skipped without being built in memory, so neither a deeply nested nor a large planted file in the backup
+/// folder can exhaust the stack or the memory. No list (an older backup) is an empty set.
+fn chunk_list(read: impl Read) -> serde_json::Result<HashSet<String>> {
+    serde_json::from_reader::<_, Field<Top>>(BufReader::new(read)).map(|f| f.0)
+}
+
+/// What a JSON value on one level of [`chunk_list`] contributes; every other kind of value is skipped.
+trait Level {
+    /// Key whose value is read in an object (`None`: objects are skipped).
+    const KEY: Option<&'static str> = None;
+    /// Items of an array and strings are read.
+    const LIST: bool = false;
+    const TEXT: bool = false;
+    type Next: Level;
+}
+struct Top;
+struct List;
+struct Name;
+impl Level for Top {
+    const KEY: Option<&'static str> = Some("chunks");
+    type Next = List;
+}
+impl Level for List {
+    const LIST: bool = true;
+    type Next = Name;
+}
+impl Level for Name {
+    const TEXT: bool = true;
+    type Next = Name;
+}
+
+struct Field<L>(HashSet<String>, PhantomData<L>);
+
+impl<'de, L: Level> Deserialize<'de> for Field<L> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(FieldVisitor(PhantomData::<L>)).map(|set| Field(set, PhantomData))
+    }
+}
+
+struct FieldVisitor<L>(PhantomData<L>);
+
+impl<'de, L: Level> Visitor<'de> for FieldVisitor<L> {
+    type Value = HashSet<String>;
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("JSON")
+    }
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(HashSet::new())
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+        Ok(HashSet::new())
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+        Ok(HashSet::new())
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+        Ok(HashSet::new())
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+        Ok(HashSet::new())
+    }
+    fn visit_str<E>(self, s: &str) -> Result<Self::Value, E> {
+        Ok(if L::TEXT { HashSet::from([s.to_string()]) } else { HashSet::new() })
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+        let mut set = HashSet::new();
+        if L::LIST {
+            while let Some(f) = a.next_element::<Field<L::Next>>()? {
+                set.extend(f.0);
+            }
+        } else {
+            while a.next_element::<IgnoredAny>()?.is_some() {}
+        }
+        Ok(set)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+        let mut set = HashSet::new();
+        while let Some(k) = a.next_key::<String>()? {
+            if Some(k.as_str()) == L::KEY {
+                set = a.next_value::<Field<L::Next>>()?.0;
+            } else {
+                a.next_value::<IgnoredAny>()?;
+            }
+        }
+        Ok(set)
+    }
+}
+
 /// Names listed by the backups in `backup_dir` (plain `chunks` field of version-2 backups).
 /// A backup that cannot be read keeps everything: the caller gets an error and deletes nothing.
 pub fn referenced_chunks(backup_dir: &Path, prefix: &str, ext: &str) -> Result<HashSet<String>, BackupError> {
     let mut set = HashSet::new();
-    let mut add = |v: &serde_json::Value| {
-        if let Some(list) = v.get("chunks").and_then(|c| c.as_array()) {
-            set.extend(list.iter().filter_map(|c| c.as_str()).map(str::to_string));
-        }
-    };
     let listed = list_backups(backup_dir, prefix, ext)?;
     for p in &listed {
-        let v: serde_json::Value = serde_json::from_slice(&fs::read(p)?).map_err(|e| BackupError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?;
-        add(&v);
+        set.extend(chunk_list(fs::File::open(p)?).map_err(|e| BackupError::Io(e.into()))?);
     }
     // Copies the user made by hand in the same folder (`… - Copy.<ext>`, `… (1).<ext>`) do not match the strict
     // name pattern, but their chunks must stay too (0.13.4). A copy that can be read but is not a JSON backup is
@@ -108,18 +193,21 @@ pub fn referenced_chunks(backup_dir: &Path, prefix: &str, ext: &str) -> Result<H
         if listed.contains(&p) || !p.is_file() || !e.file_name().to_str().is_some_and(|n| n.ends_with(&suffix)) {
             continue;
         }
-        if let Some(v) = hand_copy(fs::read(&p))? {
-            add(&v);
+        if let Some(names) = hand_copy(fs::File::open(&p))? {
+            set.extend(names);
         }
     }
     Ok(set)
 }
 
-/// A hand-made copy of a backup: its JSON, `None` when it is gone (deleted meanwhile) or not JSON, an error
-/// when it exists but cannot be read.
-fn hand_copy(read: std::io::Result<Vec<u8>>) -> Result<Option<serde_json::Value>, BackupError> {
-    match read {
-        Ok(b) => Ok(serde_json::from_slice(&b).ok()),
+/// A hand-made copy of a backup: its chunk list, `None` when it is gone (deleted meanwhile) or not JSON, an error
+/// when it exists but cannot be read (also when reading fails half-way).
+fn hand_copy(open: std::io::Result<impl Read>) -> Result<Option<HashSet<String>>, BackupError> {
+    match open {
+        Ok(r) => match chunk_list(r) {
+            Err(e) if e.is_io() => Err(BackupError::Io(e.into())),
+            list => Ok(list.ok()),
+        },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(BackupError::Io(e)),
     }
@@ -254,11 +342,19 @@ mod tests {
     #[test]
     fn unreadable_hand_copy_stops_gc() {
         use std::io::{Error as IoError, ErrorKind};
-        assert!(matches!(hand_copy(Err(IoError::from(ErrorKind::PermissionDenied))), Err(BackupError::Io(_))));
-        assert!(matches!(hand_copy(Err(IoError::other("sharing violation"))), Err(BackupError::Io(_))));
-        assert!(hand_copy(Err(IoError::from(ErrorKind::NotFound))).unwrap().is_none());
-        assert!(hand_copy(Ok(b"not json".to_vec())).unwrap().is_none());
-        assert_eq!(hand_copy(Ok(manifest(&[name(2)]))).unwrap().unwrap()["chunks"][0], name(2));
+        assert!(matches!(hand_copy(Err::<&[u8], _>(IoError::from(ErrorKind::PermissionDenied))), Err(BackupError::Io(_))));
+        assert!(matches!(hand_copy(Err::<&[u8], _>(IoError::other("sharing violation"))), Err(BackupError::Io(_))));
+        assert!(hand_copy(Err::<&[u8], _>(IoError::from(ErrorKind::NotFound))).unwrap().is_none());
+        assert!(hand_copy(Ok(b"not json".as_slice())).unwrap().is_none());
+        assert_eq!(hand_copy(Ok(manifest(&[name(2)]).as_slice())).unwrap().unwrap(), HashSet::from([name(2)]));
+        // opened, but reading fails half-way
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(IoError::other("connection lost"))
+            }
+        }
+        assert!(matches!(hand_copy(Ok(b"{".as_slice().chain(Broken))), Err(BackupError::Io(_))));
         // a real unreadable file (Unix permissions; a root user can read it anyway, then the check is skipped)
         #[cfg(unix)]
         {
@@ -289,5 +385,28 @@ mod tests {
         assert!(gc_chunks(&kd, root.path(), "demo-", "demo", Duration::ZERO).is_err());
         assert!(has_chunk(&kd, &name(1)).unwrap());
         assert_eq!(gc_chunks(&root.path().join("none"), root.path().join("x").as_path(), "demo-", "demo", Duration::ZERO).unwrap(), 0);
+    }
+
+    /// 0.23.0: files in the backup folder may come from anywhere (a shared cloud folder). Only the top-level
+    /// `chunks` list is read and everything else is skipped without building it, so a deeply nested or a large
+    /// planted file neither exhausts the stack nor the memory; a damaged list still stops the collection.
+    #[test]
+    fn planted_files_do_not_break_the_collection() {
+        let root = tempfile::tempdir().unwrap();
+        let (dir, kd) = (root.path(), root.path().join("kusky"));
+        put_chunk(&kd, &name(1), b"one").unwrap();
+        put_chunk(&kd, &name(2), b"two").unwrap();
+        let deep = format!(r#"{{"x":{}{},"chunks":["{}",7,null]}}"#, "[".repeat(900_000), "]".repeat(900_000), name(1));
+        fs::write(dir.join("demo-2026-10-02.demo"), &deep).unwrap();
+        fs::write(dir.join("demo (1).demo"), &deep).unwrap();
+        assert_eq!(referenced_chunks(dir, "demo-", "demo").unwrap(), HashSet::from([name(1)]));
+        assert_eq!(gc_chunks(&kd, dir, "demo-", "demo", Duration::ZERO).unwrap(), 1);
+        assert!(has_chunk(&kd, &name(1)).unwrap() && !has_chunk(&kd, &name(2)).unwrap());
+        // what counted as "no list" before still does; text after the JSON is still an error
+        for (text, n) in [(r#"{"chunks":"x"}"#, 0), (r#"{"chunks":{"a":["b"]}}"#, 0), ("[1]", 0), ("null", 0), (r#"{"chunks":["a"],"chunks":["b"]}"#, 1)] {
+            assert_eq!(chunk_list(text.as_bytes()).unwrap().len(), n, "{text}");
+        }
+        assert!(chunk_list(br#"{"chunks":["a"]} x"#.as_slice()).is_err());
+        assert!(chunk_list(br#"{"chunks":["a""#.as_slice()).is_err());
     }
 }

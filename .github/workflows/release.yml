@@ -2,14 +2,18 @@
 # (or git tag v0.1.0 && git push --tags).
 # Attached to the release: the backup-opening tool, software bills of materials (SBOM, CycloneDX) and checksums.
 # The build runs with a read-only token and against the committed lockfiles; only the upload job can write.
+# Since 0.23.0 every asset has a signed proof of origin (GitHub artifact attestation: which workflow, commit and
+# tag made it) – `gh attestation verify open-backup.html --repo TPCreator/regino-crypto` – and a published asset is
+# never overwritten: a second run for the same tag fails, a fix is a new version.
 name: release
 on:
   push:
     tags: ["v*"]
-  release:
-    types: [published]
 permissions:
   contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -46,18 +50,27 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: dist, path: dist }
+      - name: Checksums match what the build job made
+        run: cd dist && sha256sum -c SHA256SUMS.txt
+      - name: Proof of origin (artifact attestation)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-path: "dist/*" }
       - name: GitHub release
         env:
           GH_TOKEN: "${{ github.token }}"
           GH_REPO: "${{ github.repository }}"
-          TAG: "${{ github.event.release.tag_name || github.ref_name }}"
+          TAG: "${{ github.ref_name }}"
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+            # made by hand on the Releases page (which also pushes the tag); an asset that is already there
+            # makes this fail – on purpose, nothing published is replaced
+            gh release upload "$TAG" dist/*
           else
             gh release create "$TAG" dist/* --title "regino-crypto $TAG" \
-              --notes "Commit: $GITHUB_SHA. Assets: tool for opening a backup independently, software bills of materials (CycloneDX) and SHA-256 checksums."
+              --notes "Commit: $GITHUB_SHA. Assets: tool for opening a backup independently, software bills of materials (CycloneDX) and SHA-256 checksums. Verify the origin: gh attestation verify <file> --repo $GH_REPO"
           fi
