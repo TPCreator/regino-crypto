@@ -326,9 +326,9 @@ and earlier open unchanged; **defaults are unchanged** (the write key is a new f
 ### 4.7 External audit of 0.16.1 (2026-11-25) – validated, what changed in 0.17.0
 
 An external audit (Devin) of `main` 97518c5 reported F-01 … F-06 and L-01 … L-08. We checked every claim independently
-in the code and in the seven apps that use the core; the verdicts, the app × duty table, our own findings (V-01 … V-07)
-and the proposed format changes are in [`docs/validacia-auditu-2026-11-25.md`](docs/validacia-auditu-2026-11-25.md), the
-tasks for the apps in [`docs/plan-aplikacie-2026-11-25.md`](docs/plan-aplikacie-2026-11-25.md).
+in the code; the verdicts, our own findings about the core (V-01 … V-03) and the proposed format changes are in
+[`docs/validacia-auditu-2026-11-25.md`](docs/validacia-auditu-2026-11-25.md). Tasks for the apps that use the core are
+kept outside this repository.
 
 | Finding | Verdict | Status |
 |---|---|---|
@@ -341,7 +341,7 @@ tasks for the apps in [`docs/plan-aplikacie-2026-11-25.md`](docs/plan-aplikacie-
 | L-01 context structure on the caller | confirmed | **fixed**: `structuredContext` / `context::structured` |
 | L-02 one AES-GCM record key per group, 2³² not enforced | confirmed | documented; proposal `sync record v2` |
 | L-03 chunk names reveal equal content | confirmed | by design |
-| L-04 16-character code accepted for any payload | confirmed (an app feeds a 4–8-digit PIN into it, V-02) | proposal `sensitivity` option; app tasks |
+| L-04 16-character code accepted for any payload | confirmed (it takes a secret built from a 4–8-digit PIN too, V-02) | proposal `sensitivity` option; app tasks |
 | L-05 `verifyWithKeys` checks time only with `at` | confirmed | **fixed**: `verifyWithKeysAt` (time required) |
 | L-06 manifest parsed before the signature | partly (member keys were already after it) | **fixed**: `MAX_MANIFEST_LEN` |
 | L-07 recursion and file name in the download page | confirmed | **fixed**: depth 64, `safeFileName`, MIME check |
@@ -490,8 +490,8 @@ version 4 with its chunks (keys from the header) and versions 1–3 as before.
 
 ### 4.11 Device vault – the PIN only as a gate (0.20.0)
 
-**Why:** V-02 / L-04 of the audit validation – app-core `pinVault` turned a 4–8-digit PIN into the key of art. 9 data
-(DysPro). Decision 2026-11-25 (`docs/rozhodnutia.md`): the PIN is nowhere the source of a key; the core gets a ready
+**Why:** V-02 / L-04 of the audit validation – a 4–8-digit PIN must never become the key of the data.
+Decision 2026-11-25 (`docs/rozhodnutia.md`): the PIN is nowhere the source of a key; the core gets a ready
 function "device key + short PIN" and passkey PRF, so apps stop assembling it (app-core `docs/deviceVault.md`).
 
 **What was added** (`ts/src/deviceVault.ts`, `docs/DEVICE-VAULT.md`): a random 32-byte data key wrapped by a

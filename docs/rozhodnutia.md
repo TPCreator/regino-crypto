@@ -11,7 +11,7 @@ Rozhodnutia Tomáša k jadru šifrovania (novšie hore).
   2026-11-25 v tejto session na otázky z hlásenia: „1 zrus“ (staré id pre server z verzie v3 – žiadna aplikácia ho
   nepoužíva; náhrada `backupIdForServer`) a „2 hned a ries ty“ (presun aplikácií na nové jadro hneď, robí Claude).
 - **2026-11-25 – PIN nikde nie je zdroj kľúča: kľúč zariadenia + krátky PIN a passkey PRF v jadre (0.20.0).** Tomáš
-  2026-11-25 v hlavnej session Žiačika k hláseniu DysPro: „Toto preco neriesime?“ (Ziacik `docs/rozhodnutia.md`
+  2026-11-25 v hlavnej session Žiačika: „Toto preco neriesime?“ (Ziacik `docs/rozhodnutia.md`
   2026-11-25) – do jadra prihlásenie cez prístupový kľúč (passkey, WebAuthn PRF) a hotová funkcia „kľúč zariadenia +
   krátky PIN“ podľa app-core `docs/deviceVault.md`; app-core ju potom použije namiesto vlastného skladania.
   `ts/src/deviceVault.ts`, `docs/DEVICE-VAULT.md`, `AUDIT.md` § 4.11.
@@ -21,13 +21,12 @@ Rozhodnutia Tomáša k jadru šifrovania (novšie hore).
   na aktuálnom `main` – vektory zhodné s Rust `shamir` vrátane rovnakých podielov z rovnakého vstupu, kontroly ako
   v Ruste, 100 % pokrytie – a zlúčiť ako **0.18.0**; Testurion pripnúť na zlúčený commit `main` (nie na vetvu).
   (5) **záloha v4** (F-02): kľúče kúskov a id pre server z náhodnej soli zálohy a parametrov KDF hlavičky, Rust aj TS
-  zhodne; v1–v3 sa naďalej otvoria; do Žiačika až s jeho ďalším väčším vydaním. (4) šifrovanie disku ako podmienka
-  pre Dôverník a DysPro – **nie** (ostáva odporúčanie). Body (1) a (2) sú úlohy aplikácií (`docs/plan-aplikacie-2026-11-25.md`).
+  zhodne; v1–v3 sa naďalej otvoria; do Žiačika až s jeho ďalším väčším vydaním. Ostatné body sú úlohy aplikácií
+  a vedú sa mimo tohto repozitára.
 - **2026-11-25 – Validácia externého auditu 0.16.1 a 0.17.0.** Tomáš 2026-11-25 v hlavnej session: „potrebujem jednu session na
   validaciu tohto“ (audit Devin, 97518c5). Opravy bez zmeny formátov vo verzii 0.17.0 (autorizátor trezoru proti `PRAGMA
   key/rekey/cipher_*`/`secure_delete`, `structuredContext`, `verifyWithKeysAt`, `MAX_MANIFEST_LEN`, bezpečné názvy v nástroji);
-  zmeny formátu (záloha v4, `sync record v2`, inbox v2, dlhší SAS) len navrhnuté – `docs/validacia-auditu-2026-11-25.md` § 6–7,
-  úlohy aplikácií `docs/plan-aplikacie-2026-11-25.md`. Rozhodnutia z § 7 sú otvorené.
+  zmeny formátu (záloha v4, `sync record v2`, inbox v2, dlhší SAS) len navrhnuté – `docs/validacia-auditu-2026-11-25.md` § 6–7.
 - **2026-11-20 – 0.16.1: trezor bez pripojených databáz (`ATTACH`, `VACUUM INTO`).** Tomáš 2026-11-20 („potvrdzujem“ –
   body B kontroly Dôverníka v1, `Dovernik/docs/kontrola-v1-2026-11-20.md` B1): obmedzenie patrí do jadra, nie do aplikácie.
   `SQLITE_LIMIT_ATTACHED = 0` pri otvorení, `compact` ho zdvihne len na vlastný `VACUUM`. Formáty sa nemenia.
