@@ -52,3 +52,18 @@ export * from './context';
 export * from './deviceVault';
 // master key wrapped by a password, a recovery phrase and other keys (since 0.22.0)
 export * from './keyfile';
+// key from a short code between two devices (CPace) and an encrypted channel (since 0.24.0): the public API only
+export {
+  PAKE_SESSION_ID_MAX,
+  PAKE_SESSION_ID_MIN,
+  PAKE_SHARE_LEN,
+  PAKE_TAG_LEN,
+  PakeError,
+  PakeInitiator,
+  PakeResponder,
+  type PakeErrorCode,
+  type PakeRole,
+  type PakeSession,
+  type PakeSettings,
+} from './pake';
+export { CHANNEL_MAX_MESSAGES, CHANNEL_MAX_PLAINTEXT, CHANNEL_OVERHEAD, SecureChannel } from './channel';

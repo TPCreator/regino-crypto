@@ -51,7 +51,7 @@ can verify our claims.
 |---|---|---|---|
 | `keys/` (`regino-keys`) | Rust | `kdf.rs`, `backup_code.rs`, `wrap.rs`, `recovery.rs`, `shamir.rs`, `sign.rs`, `lib.rs` | password KDF, key wrapping and sealing, recovery-code key, 2-of-3 key splitting, Ed25519 signatures (signing key, signed wrapped keys, signed member lists) |
 | `vault/` (`regino-vault`) | Rust | `lib.rs`, `keystore.rs`, `backups.rs` | encrypted local SQLite (SQLCipher), DB key in the OS keystore, backup file writing |
-| `ts/` (`@regino/crypto`) | TypeScript (WebCrypto, `@noble/ed25519`, `@noble/hashes` for Argon2id since 0.15.0) | `backup.ts`, `backupCode.ts`, `recovery.ts`, `openBackup.ts`, `pin.ts`, `sheet.ts`, `signed.ts`, `sync.ts`, `inbox.ts`, `signing.ts`, `ecdh.ts` (shared by sync and inbox), `shamir.ts`, `kdf.ts` (since 0.18.0) | encrypted backups, recovery phrase (12/24 words from the Slovak or, since 0.14.0, the BIP-39 English list; QR), user-switch PIN, printable recovery sheet, verification of signed licence tokens and key certificates, sync between devices (sealed records, per-device wrapped group key, pairing code), inbox (anonymous senders seal data to a recipient's public key), signatures (the same as `sign.rs`), Shamir key shares compatible with `shamir.rs`, key from a password (the same as `kdf.rs`) |
+| `ts/` (`@regino/crypto`) | TypeScript (WebCrypto, `@noble/ed25519`, `@noble/hashes` for Argon2id since 0.15.0) | `backup.ts`, `backupCode.ts`, `recovery.ts`, `openBackup.ts`, `pin.ts`, `sheet.ts`, `signed.ts`, `sync.ts`, `inbox.ts`, `signing.ts`, `ecdh.ts` (shared by sync and inbox), `shamir.ts`, `kdf.ts` (since 0.18.0), `pake.ts`, `channel.ts` (since 0.24.0) | encrypted backups, recovery phrase (12/24 words from the Slovak or, since 0.14.0, the BIP-39 English list; QR), user-switch PIN, printable recovery sheet, verification of signed licence tokens and key certificates, sync between devices (sealed records, per-device wrapped group key, pairing code), inbox (anonymous senders seal data to a recipient's public key), signatures (the same as `sign.rs`), Shamir key shares compatible with `shamir.rs`, key from a password (the same as `kdf.rs`) |
 | `tools/open-backup.html` | built from `ts/tools/` | | public offline tool that opens any backup with the recovery phrase |
 | `docs/PAIRING.md`, `docs/INBOX.md`, `docs/SIGNING.md` | documentation | | how an app must pair a device around `sync.ts` (the public key travels by QR code, not through the server) and how a practice publishes its inbox key and fingerprint around `inbox.ts` – the protocols the auditor should read with the code |
 
@@ -510,6 +510,34 @@ attacked without the device key) and that `factor` is the right fallback for a p
 **Tests:** `ts/src/deviceVault.test.ts` (100 %), `testvectors/regino/device-vault-0.20.0.json` (device keys –
 checked by `keys/tests/device_vault_0_20_0.rs`; the first equals the fixed vector of `device.rs` –, PRF inputs,
 an envelope of each mode that later versions must open).
+
+### 4.12 Key from a short code and an encrypted channel (0.24.0)
+
+**Why:** two devices next to each other in a local network without internet share only a short code people read from
+a screen. The code is far too short to be a key (it could be guessed offline from recorded traffic).
+
+**What was added:** `ts/src/pake.ts` – **CPace**, `CPACE-RISTR255-SHA512`, initiator–responder (draft-irtf-cfrg-cpace-21,
+Sections 7.2, 8.1, 8.3) with the key confirmation of Section 10.4 (HMAC-SHA512 under `H("CPaceMac" ‖ sid ‖ ISK)`); group
+ristretto255 from `@noble/curves` 2.4.0. `CI = lv_cat(context, initiator, responder)`, `ADa` / `ADb` = the two names (not
+sent). The initiator proves first, so the responder counts every guess made against it. Keys: HKDF-SHA512(ISK, salt =
+session id, info `regino pake v1|<label>`). `ts/src/channel.ts` – AES-256-GCM, keys `channel initiator` / `channel responder`
+(labels refused by `PakeSession.key`), nonce = 4 zero bytes ‖ 64-bit message number (not sent), AAD `regino channel v1`,
+at most 2^22 messages of 64 KiB per direction; the direction is taken from the session and a session has one channel.
+
+**Limits:** whoever knows the code is inside; the caller must limit guesses (reserved before the responder answers).
+JavaScript gives no constant time – in particular the map from the code to the group in `@noble/curves` branches on it
+(draft 10.10 asks for constant time) – so not for devices where an attacker can time code locally. Not post-quantum.
+CPace is an Internet-Draft of the CFRG, not yet an RFC; a change of the draft would need a new context version.
+
+**Independent AI-assisted review (2026-12-22)**, given only the code, the draft and the vectors: the vectors equal the draft;
+an independent Python implementation agrees on the fixed vector and 200 random exchanges; no exploitable flaw. Fixed after
+it: the direction of the channel was a parameter (now from the session), channel key labels are reserved, inputs are really
+copied (also a Node `Buffer`), bad input does not use up a message number, lower limits, comments, tests of ordering.
+
+**Please verify:** the roles as `ADa` / `ADb` together with the identities in `CI`; the order of the confirmation; the implicit
+nonces and the behaviour of `SecureChannel` after a failure.
+
+**Tests:** `ts/src/pake.test.ts`, `ts/src/channel.test.ts` (100 %), the draft's vectors for ristretto255 including the invalid points.
 
 ## 5. Existing assurance
 

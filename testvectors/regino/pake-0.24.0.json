@@ -1,0 +1,33 @@
+{
+  "note": "Made by 0.24.0. The scalars are the test scalars of draft-irtf-cfrg-cpace-21 B.3 – never use them for anything else.",
+  "password": "4b33514d",
+  "context": "test|room v1",
+  "initiator": "pupil",
+  "responder": "teacher",
+  "sessionId": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "ya": "da3d23700a9e5699258aef94dc060dfda5ebb61f02a5ea77fad53f4ff0976d08",
+  "yb": "d2316b454718c35362d83d69df6320f38578ed5984651435e2949762d900b80d",
+  "shareA": "0235debe31ffbb0f113d1f6b3a06806f4ab82bcdda71d65472cd2d55dd6d7c44",
+  "shareB": "d8957627a5f40f9f62da1c32019e58cbf9e5232439d294836aad970670ad3a7d",
+  "tagA": "64ea5e13ce1895e3cf749553234c6a4997678c95155693734a0b58023be3470f9efeae9793ca989c80daf3e682c19213bacc4bd5c720e1d8106dd483d3506801",
+  "tagB": "abd367c0dae5d57c9196c25fa208cef6bb1bc06af9b5d8bba639ff9a33f391e34fbfeef02e2d6b9bec0dd7e898b195cdff165c77561c42392475d09ee441eeb1",
+  "id": "ef7d995ce4f0c7b7d752de999ac401ba842d0f48fcea603832061a016e9e6289",
+  "keyChannelInitiator": "7a651633815247527b8bd79bf53892b01d0a6c1e42b5f1c70ee8e35c1c0a95d4",
+  "messages": [
+    {
+      "from": "initiator",
+      "text": "{\"t\":\"hello\"}",
+      "box": "8e02df99f8b4688ea6b2c649e3d456bf0ae2423619b81deaf5ce9431ae"
+    },
+    {
+      "from": "initiator",
+      "text": "ahoj",
+      "box": "eacff861a0f8ff0137b4fd5ff1ef07f3f992e559"
+    },
+    {
+      "from": "responder",
+      "text": "ahoj",
+      "box": "bc1c8edd7b75db553864d74ffa55029f07da7fd1"
+    }
+  ]
+}

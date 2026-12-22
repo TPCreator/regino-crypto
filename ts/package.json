@@ -1,6 +1,6 @@
 {
   "name": "@regino/crypto",
-  "version": "0.22.0",
+  "version": "0.24.0",
   "private": true,
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -22,6 +22,7 @@
     "vitest": "^5.0.4"
   },
   "dependencies": {
+    "@noble/curves": "2.4.0",
     "@noble/ed25519": "3.2.0",
     "@noble/hashes": "2.4.0",
     "qrcode-generator": "2.0.4"
