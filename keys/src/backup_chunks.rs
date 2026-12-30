@@ -33,7 +33,7 @@ pub struct BackupChunkKeys {
     name: Zeroizing<[u8; 32]>,
 }
 
-fn valid_app(app: &str) -> bool {
+pub(crate) fn valid_app(app: &str) -> bool {
     let b = app.as_bytes();
     (2..=32).contains(&b.len()) && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }

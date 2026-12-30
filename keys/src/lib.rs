@@ -1,6 +1,7 @@
 //! Keys for apps built on the regino-crypto core.
 //!
 //! - [`kdf`] – key from a password via Argon2id (parameters are stored with the data and can be raised).
+//! - [`backup`] – backup protected by a recovery phrase (versions 1 and 2), same bytes as TypeScript.
 //! - [`backup_code`] – 16-character backup code (Crockford Base32 + check character), keys through Argon2id.
 //! - [`backup_chunks`] – large files in backups: content-addressed chunks (HMAC name, AES-256-GCM), shared by all backups.
 //! - [`chunks`] – large files sealed in chunks (index and final-chunk flag authenticated) and a keyed fingerprint.
@@ -19,6 +20,7 @@
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 
+pub mod backup;
 pub mod backup_chunks;
 pub mod backup_code;
 pub mod chunks;

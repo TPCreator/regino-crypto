@@ -1,0 +1,5 @@
+{
+  "description": "The Slovak list of recovery words is kept twice: ts/src/wordlist-sk.ts and keys/src/wordlist-sk.txt (one word per line). Both sides check the SHA-256 of the words joined by newline, with a newline at the end.",
+  "words": 2048,
+  "sha256": "2361e81f342d633fd81975c8e8a06453e8a01b7a468bdd282362979932618299"
+}

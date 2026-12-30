@@ -1,0 +1,68 @@
+{
+  "description": "Backup protected by a recovery phrase, versions 1 and 2. Made by TypeScript (ts/src/backup.ts), checked by ts/src/backupRust.test.ts and keys/src/backup.rs. All values are hexadecimal except the payload, the date and the chunk names. The secrets are test values only.",
+  "derivations": {
+    "key": "HKDF-SHA256(secret, salt, info = \"<app> backup v1\" for 32 B, \"<app> backup v1 k128\" for 16 B)",
+    "aad": "\"<app>-backup|<version>|<createdAt>\", in version 2 also \"|\" + base64(SHA-256(sorted chunk names joined by newline))"
+  },
+  "backups": [
+    {
+      "app": "demo",
+      "secret": "000102030405060708090a0b0c0d0e0f",
+      "createdAt": "2026-12-30T10:00:00.000Z",
+      "payload": "{\"items\":[{\"id\":\"a1\",\"text\":\"Dážď, ľalia – 3,5 €\"}]}",
+      "chunks": [],
+      "sorted": [],
+      "version": 1,
+      "salt": "b0320c4ec218a57c6b2e3e05abd9cb28",
+      "nonce": "59e24f59512ccae6e3168a32",
+      "ciphertext": "c59e95510eea07bff121b18399e19047378ad9b9085f0532d159c5f8728a1d46140eb738c09d8a4dafd8644c44a773dcd1b5d4a15c36dcc73bb5eeda79bf662a6067b5b8d749e45f0df0a21a"
+    },
+    {
+      "app": "demo",
+      "secret": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
+      "createdAt": "2026-12-30T10:00",
+      "payload": "{\"items\":[],\"n\":0.1}",
+      "chunks": [],
+      "sorted": [],
+      "version": 1,
+      "salt": "51fa57ae80ba7f89dd3475ecc9b2bdde",
+      "nonce": "05f64455256917aa67ffd2cb",
+      "ciphertext": "75b3aa034089deaabbad168ed2d06bc1287813484936076940193a6b25ac7447a6cc8dec"
+    },
+    {
+      "app": "demo",
+      "secret": "000102030405060708090a0b0c0d0e0f",
+      "createdAt": "2026-12-30T10:00:00.000Z",
+      "payload": "{\"files\":[{\"name\":\"a.pdf\",\"chunks\":[\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"0000000000000000000000000000000000000000000000000000000000000000\"]}]}",
+      "chunks": [
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      ],
+      "sorted": [
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      ],
+      "version": 2,
+      "salt": "8253d396c21fd95952211f9d984d5941",
+      "nonce": "c02d94249adc3988f506ea52",
+      "ciphertext": "ceb663b47406882e56aa252d7aa18d6fbb84a250ea7a3644c2a7028992605d4a6ae7eb47ff2c4079cbed4e6b425bb9c2baaeab34638b7b0d37cec3df3df15a2ff300172d86386531b71c4e1c95d7cd123bcd3850ddd137c74472f7b932b380518dde75bde49f15ccc5042cc8bf8f3d0e3600f6820068536cfc7764570dca68468e224989b69c094fe1f9dc694aad29e87bd399d0463054a39d9a8b0f511594888e01deab6d0dccf05fc16e26bb5a204b7d5d91f46aff1b94818d2d4a35"
+    },
+    {
+      "app": "other1",
+      "secret": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
+      "createdAt": "",
+      "payload": "{\"files\":[{\"name\":\"b.pdf\",\"chunks\":[\"9999999999999999999999999999999999999999999999999999999999999999\"]}]}",
+      "chunks": [
+        "9999999999999999999999999999999999999999999999999999999999999999"
+      ],
+      "sorted": [
+        "9999999999999999999999999999999999999999999999999999999999999999"
+      ],
+      "version": 2,
+      "salt": "554b0ed04ca7bce18345eaad44cb0fcf",
+      "nonce": "dace5b57cbe60c1ae5941b66",
+      "ciphertext": "6d60603d1798ad380ad232362cdca84043dad0196680aed29d3089040e86182a107a8a0e8cb231699b915c28e72ab243615feace103d2c58cab0ab3a1d70ec0276c6ffd1c51efd38793bcd3a5d553cd71b880b58c0231f920d2d145eaec075439b9463150c6df90d617bae0c9baf75155a0bc1a7c52eb83bf0a4"
+    }
+  ]
+}
