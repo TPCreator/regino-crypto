@@ -31,6 +31,7 @@ question. Changes since the first draft of this brief:
 | 0.19.0 | **backup version 4** (audit F-02, section 4.10): one Argon2id(code, header salt, header parameters) gives the backup key, the chunk keys (`… backup chunks v2 code16|…`) and the server id (`… backup-code id v2`) – no fixed salt of the application, no fixed parameters; backups that share chunks share salt and parameters (`newBackupCodeParams`, `backupCodeParamsOf`, `encryptBackup(…, { params })`); every backup code writes version 4, versions 1–3 are read unchanged; the opening tool opens version 4 | `ts/src/backup.ts`, `ts/src/backupCode.ts`, `ts/src/backupChunks.ts`, `ts/src/openBackup.ts`, `keys/src/backup_code.rs`, `keys/src/backup_chunks.rs`, `ts/src/backupV4.test.ts`, `keys/tests/backup_v4_0_19_0.rs`, `testvectors/regino/backup-v4-0.19.0.json` |
 | 0.20.0 | additions only: **device vault** – a random data key wrapped by a non-extractable device key (OS secret, Windows Hello, passkey PRF – HKDF as `device::device_key` –, or a browser key), modes `gate` (PIN only as a gate with an attempt limit), `factor` (device key and an 8–12-digit PIN through Argon2id), `none`; passkey PRF helpers (section 4.11) | `ts/src/deviceVault.ts`, `ts/src/deviceVault.test.ts`, `keys/tests/device_vault_0_20_0.rs`, `testvectors/regino/device-vault-0.20.0.json`, `docs/DEVICE-VAULT.md` |
 | 0.22.0 | new key file: master key wrapped per method (AES-256-GCM, AAD `RGK1` + `regino keyfile v1|<app>|<method>`), JSON `regino-keyfile` v1; no change of existing formats | `ts/src/keyfile.ts`, `keys/src/keyfile.rs` |
+| unreleased | additions only, no change of formats: backups of versions 1 and 2 also in Rust (the same bytes as TypeScript, shared vectors) – § 4.14 | `keys/src/backup.rs` |
 | 0.24.0 | additions only, no change of formats: key from a short code between two devices (CPace, ristretto255) and an encrypted channel – § 4.13 | `ts/src/pake.ts`, `ts/src/channel.ts` |
 | 0.23.0 | no change of formats: vault keeps temporary data in memory (`temp_store*` refused through app SQL), backup manifests read as a stream, `openDeviceVault` requires `attempts` with a PIN, new `rotateKeyFile` (new master key), releases with artifact attestations and without overwriting | `vault/src/lib.rs`, `vault/src/backup_chunks.rs`, `ts/src/deviceVault.ts`, `ts/src/keyfile.ts`, `.github/workflows/release.yml`; § 4.12 |
 | 0.21.0 | **removed** `backupCodeId` / `backup_code::backup_code_id` (the version-3 id with the fixed salt of the application, F-02); no format change, every backup and chunk opens as before | `ts/src/backupCode.ts`, `keys/src/backup_code.rs` |
@@ -51,7 +52,7 @@ can verify our claims.
 
 | Component | Language | Files | Purpose |
 |---|---|---|---|
-| `keys/` (`regino-keys`) | Rust | `kdf.rs`, `backup_code.rs`, `wrap.rs`, `recovery.rs`, `shamir.rs`, `sign.rs`, `lib.rs` | password KDF, key wrapping and sealing, recovery-code key, 2-of-3 key splitting, Ed25519 signatures (signing key, signed wrapped keys, signed member lists) |
+| `keys/` (`regino-keys`) | Rust | `kdf.rs`, `backup.rs`, `backup_code.rs`, `wrap.rs`, `recovery.rs`, `shamir.rs`, `sign.rs`, `lib.rs` | password KDF, key wrapping and sealing, recovery-code key, 2-of-3 key splitting, Ed25519 signatures (signing key, signed wrapped keys, signed member lists) |
 | `vault/` (`regino-vault`) | Rust | `lib.rs`, `keystore.rs`, `backups.rs` | encrypted local SQLite (SQLCipher), DB key in the OS keystore, backup file writing |
 | `ts/` (`@regino/crypto`) | TypeScript (WebCrypto, `@noble/ed25519`, `@noble/hashes` for Argon2id since 0.15.0) | `backup.ts`, `backupCode.ts`, `recovery.ts`, `openBackup.ts`, `pin.ts`, `sheet.ts`, `signed.ts`, `sync.ts`, `inbox.ts`, `signing.ts`, `ecdh.ts` (shared by sync and inbox), `shamir.ts`, `kdf.ts` (since 0.18.0), `pake.ts`, `channel.ts` (since 0.24.0) | encrypted backups, recovery phrase (12/24 words from the Slovak or, since 0.14.0, the BIP-39 English list; QR), user-switch PIN, printable recovery sheet, verification of signed licence tokens and key certificates, sync between devices (sealed records, per-device wrapped group key, pairing code), inbox (anonymous senders seal data to a recipient's public key), signatures (the same as `sign.rs`), Shamir key shares compatible with `shamir.rs`, key from a password (the same as `kdf.rs`) |
 | `tools/open-backup.html` | built from `ts/tools/` | | public offline tool that opens any backup with the recovery phrase |
@@ -554,6 +555,16 @@ copied (also a Node `Buffer`), bad input does not use up a message number, lower
 nonces and the behaviour of `SecureChannel` after a failure.
 
 **Tests:** `ts/src/pake.test.ts`, `ts/src/channel.test.ts` (100 %), the draft's vectors for ristretto255 including the invalid points.
+
+### 4.14 Backups in Rust (unreleased)
+
+**What was added:** `keys/src/backup.rs` – `seal` and `open` for backups of versions 1 and 2 (recovery phrase), the same
+HKDF info, header (AAD) and canonical chunk list as `ts/src/backup.ts`; it works with the fields, the app writes the JSON.
+Versions 3 and 4 (backup code) are still written only in TypeScript.
+
+**Please verify:** the header of version 2 with chunks in any order.
+
+**Tests:** `keys/src/backup.rs`, `ts/src/backupRust.test.ts`, vectors `testvectors/regino/backup-words.json`.
 
 ## 5. Existing assurance
 
