@@ -560,11 +560,13 @@ nonces and the behaviour of `SecureChannel` after a failure.
 
 **What was added:** `keys/src/backup.rs` – `seal` and `open` for backups of versions 1 and 2 (recovery phrase), the same
 HKDF info, header (AAD) and canonical chunk list as `ts/src/backup.ts`; it works with the fields, the app writes the JSON.
-Versions 3 and 4 (backup code) are still written only in TypeScript.
+Versions 3 and 4 (backup code) are still written only in TypeScript. `recovery::secret_to_words_sk` gives the words of a
+secret as `secretToWords`; its word list `keys/src/wordlist-sk.txt` and the TypeScript one are checked against one digest.
 
 **Please verify:** the header of version 2 with chunks in any order.
 
-**Tests:** `keys/src/backup.rs`, `ts/src/backupRust.test.ts`, vectors `testvectors/regino/backup-words.json`.
+**Tests:** `keys/src/backup.rs`, `keys/src/recovery.rs`, `ts/src/backupRust.test.ts`, vectors `testvectors/regino/backup-words.json`,
+`testvectors/regino/wordlist-sk.json`.
 
 ## 5. Existing assurance
 

@@ -4,8 +4,10 @@
  * makes the same bytes again and opens them, `keys/src/backup.rs` checks the same file.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import wordlist from '../../testvectors/regino/wordlist-sk.json';
 import v from '../../testvectors/regino/backup-words.json';
 import { decryptBackup, encryptBackup } from './backup';
+import { recoveryWordList } from './recovery';
 
 const unhex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
 const hex = (b64: string) => [...atob(b64)].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
@@ -29,4 +31,10 @@ describe('backup vectors shared with Rust', () => {
     });
     expect(await decryptBackup(unhex(c.secret), f, c.app)).toMatchObject({ ok: true, payload: JSON.parse(c.payload) });
   });
+});
+
+it('the Slovak word list kept for Rust (keys/src/wordlist-sk.txt) is the same', async () => {
+  const words = recoveryWordList('sk');
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${words.join('\n')}\n`)));
+  expect([words.length, [...digest].map((b) => b.toString(16).padStart(2, '0')).join('')]).toEqual([wordlist.words, wordlist.sha256]);
 });
