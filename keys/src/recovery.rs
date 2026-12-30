@@ -98,7 +98,9 @@ mod tests {
     #[test]
     fn slovak_words_match_typescript() {
         let v: serde_json::Value = serde_json::from_str(include_str!("../../testvectors/regino/wordlist-sk.json")).unwrap();
-        let digest: String = Sha256::digest(WORDLIST_SK.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+        // by lines: a checkout on Windows may end them with CRLF, the words are the same
+        let words: String = WORDLIST_SK.lines().map(|w| format!("{w}\n")).collect();
+        let digest: String = Sha256::digest(words.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(digest, v["sha256"].as_str().unwrap());
         assert_eq!(WORDLIST_SK.lines().count(), 2048);
         assert!(WORDLIST_SK.lines().all(|w| w.len() < 32));
